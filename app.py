@@ -163,12 +163,15 @@ def generate_data():
 
 @st.cache_data(show_spinner=False)
 def load_data():
-    """Use the dataset produced by the main pipeline (output/pune_construction_pm10.csv)
+    """Use the dataset produced by the main pipeline (data/pune_construction_pm10.csv)
     when it is available, so the dashboard shows the same data as the report and slides.
     Falls back to the built-in simulator otherwise."""
     import os
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "output", "pune_construction_pm10.csv")
-    if os.path.exists(path):
+    base = os.path.dirname(os.path.abspath(__file__))
+    path = next((p for p in (os.path.join(base, "data", "pune_construction_pm10.csv"),
+                             os.path.join(base, "output", "pune_construction_pm10.csv"))
+                 if os.path.exists(p)), None)
+    if path:
         d = pd.read_csv(path, parse_dates=["timestamp"]).rename(columns={"station_name": "station"})
         m = d["timestamp"].dt.month
         d["is_summer"]  = m.isin([3, 4, 5]).astype(int)
@@ -290,12 +293,15 @@ st.markdown("""
 # ══════════════════════════════════════════════════════════════════════════════
 st.markdown('<div style="padding:40px 48px 0">', unsafe_allow_html=True)
 c1,c2,c3,c4,c5,c6 = st.columns(6)
-c1.metric("Dataset",        "105K rows",    "6 stations · 2 years")
+_mean_pm10 = df["pm10"].mean()
+_vs_naaqs = (_mean_pm10/100 - 1)*100
+_n_zones = run_clustering(df)[0]["zone"].nunique()
+c1.metric("Dataset",        f"{len(df)/1000:.0f}K rows", f"{df['station'].nunique()} stations · 2 years")
 c2.metric("Causal ATE",     "+33.8 µg/m³", "DR Learner (pipeline run)")
-c3.metric("Mean PM10",      "98.6 µg/m³",  "1.4% below NAAQS limit")
+c3.metric("Mean PM10",      f"{_mean_pm10:.1f} µg/m³",  f"{abs(_vs_naaqs):.1f}% {'above' if _vs_naaqs>0 else 'below'} NAAQS limit")
 c4.metric("Forecast RMSE",  "15.4 µg/m³",  "LightGBM t+24h")
-c5.metric("DBSCAN Zones",   "6 zones",      "ε=1.5, min_samples=1")
-c6.metric("Construction %", "32.7%",        "of observation hours")
+c5.metric("DBSCAN Zones",   f"{_n_zones} zones",      "ε=1.5, min_samples=1")
+c6.metric("Construction %", f"{df['active_construction'].mean()*100:.1f}%", "of observation hours")
 st.markdown('</div>', unsafe_allow_html=True)
 
 # ══════════════════════════════════════════════════════════════════════════════
