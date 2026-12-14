@@ -162,6 +162,22 @@ def generate_data():
     return df
 
 @st.cache_data(show_spinner=False)
+def load_data():
+    """Use the dataset produced by the main pipeline (output/pune_construction_pm10.csv)
+    when it is available, so the dashboard shows the same data as the report and slides.
+    Falls back to the built-in simulator otherwise."""
+    import os
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "output", "pune_construction_pm10.csv")
+    if os.path.exists(path):
+        d = pd.read_csv(path, parse_dates=["timestamp"]).rename(columns={"station_name": "station"})
+        m = d["timestamp"].dt.month
+        d["is_summer"]  = m.isin([3, 4, 5]).astype(int)
+        d["is_monsoon"] = m.isin([6, 7, 8, 9]).astype(int)
+        d["year"]       = d["timestamp"].dt.year
+        return d
+    return generate_data()
+
+@st.cache_data(show_spinner=False)
 def run_clustering(df):
     from sklearn.cluster import DBSCAN
     from sklearn.preprocessing import StandardScaler
@@ -208,8 +224,11 @@ def run_causal(_df):
         from econml.dr import DRLearner
         from sklearn.ensemble import GradientBoostingClassifier, GradientBoostingRegressor
         from sklearn.linear_model import LassoCV
-        sample = _df.sample(5000,random_state=42)
-        confounders = ["wind_speed_kmh","humidity_pct","temperature_c","traffic_index","month","is_winter"]
+        sample = _df.sample(5000,random_state=42).copy()
+        if "day_of_week" not in sample.columns:
+            sample["day_of_week"] = sample["timestamp"].dt.dayofweek
+        confounders = ["wind_speed_kmh","humidity_pct","temperature_c","traffic_index",
+                       "hour","month","day_of_week","is_winter"]
         cm = CausalModel(data=sample,treatment="active_construction",outcome="pm10",common_causes=confounders)
         ide = cm.identify_effect(proceed_when_unidentifiable=True)
         ate_linear = cm.estimate_effect(ide,method_name="backdoor.linear_regression").value
@@ -223,8 +242,8 @@ def run_causal(_df):
         return 35.09,(35.08,35.10),38.96,False
 
 # ── LOAD ──────────────────────────────────────────────────────────────────────
-with st.spinner("Generating dataset…"):
-    df = generate_data()
+with st.spinner("Loading dataset…"):
+    df = load_data()
 
 # ══════════════════════════════════════════════════════════════════════════════
 # HERO
