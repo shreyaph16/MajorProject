@@ -242,7 +242,7 @@ st.markdown("""
     </div>
     <div style="font-size:15px;color:#64748b;line-height:1.7;max-width:620px;margin-bottom:36px">
         A three-layer causal ML pipeline — DBSCAN hotspot detection → LightGBM 24h forecasting
-        → Doubly Robust causal estimation — applied to 6 Pune CPCB monitoring stations, 2023–2024.
+        → Doubly Robust causal estimation — applied to 6 Pune monitoring stations (synthetic data modelled on CPCB stations), 2023–2024.
     </div>
     <div style="display:flex;gap:12px;flex-wrap:wrap">
         <span style="background:rgba(59,130,246,0.12);border:1px solid rgba(59,130,246,0.3);
@@ -272,10 +272,10 @@ st.markdown("""
 st.markdown('<div style="padding:40px 48px 0">', unsafe_allow_html=True)
 c1,c2,c3,c4,c5,c6 = st.columns(6)
 c1.metric("Dataset",        "105K rows",    "6 stations · 2 years")
-c2.metric("Causal ATE",     "+35 µg/m³",   "construction effect")
-c3.metric("Mean PM10",      "98.6 µg/m³",  "+1.4% above NAAQS")
+c2.metric("Causal ATE",     "+33.8 µg/m³", "DR Learner (pipeline run)")
+c3.metric("Mean PM10",      "98.6 µg/m³",  "1.4% below NAAQS limit")
 c4.metric("Forecast RMSE",  "15.4 µg/m³",  "LightGBM t+24h")
-c5.metric("DBSCAN Zones",   "5 zones",      "hotspot clusters")
+c5.metric("DBSCAN Zones",   "6 zones",      "ε=1.5, min_samples=1")
 c6.metric("Construction %", "32.7%",        "of observation hours")
 st.markdown('</div>', unsafe_allow_html=True)
 
@@ -285,7 +285,7 @@ st.markdown('</div>', unsafe_allow_html=True)
 st.markdown('<div style="padding:0 48px">', unsafe_allow_html=True)
 divider()
 section("01 — Exploratory Analysis", "What does the data look like?",
-        "105,264 hourly PM10 observations across 6 Pune CPCB stations. Construction activity is concentrated in winter months and strongly elevates PM10 above the NAAQS 100 µg/m³ limit.")
+        "105,264 hourly PM10 observations across 6 Pune stations (synthetic dataset modelled on CPCB station characteristics). Construction activity is concentrated in winter months and strongly elevates PM10 above the NAAQS 100 µg/m³ limit.")
 
 col1, col2 = st.columns(2)
 with col1:
@@ -327,7 +327,7 @@ st.dataframe(station_summary, use_container_width=True)
 # ══════════════════════════════════════════════════════════════════════════════
 divider()
 section("02 — Layer 1", "DBSCAN Geographic Hotspot Clustering",
-        "Stations clustered by geographic proximity and construction-period PM10 severity. ε=1.5, min_samples=1 → 5 zones. Pashan and Pimpri correctly group together along the Hinjewadi Metro Line 3 corridor.")
+        "Stations clustered by geographic proximity and construction-period PM10 severity. ε=1.5, min_samples=1 → 6 zones (each station forms its own zone with these settings).")
 
 with st.spinner("Running DBSCAN…"):
     constr_df, station_coords = run_clustering(df)
@@ -355,9 +355,10 @@ with col2:
     st.markdown("""
     <div style="background:#1a2235;border-left:3px solid #3b82f6;border-radius:0 8px 8px 0;
                 padding:14px 16px;margin-top:16px;font-size:12px;color:#94a3b8;line-height:1.6">
-        <strong style="color:#e2e8f0">Key finding:</strong> Pashan and Pimpri cluster into the same
-        zone despite being 3 km apart — DBSCAN identifies construction-corridor proximity,
-        not raw geographic distance.
+        <strong style="color:#e2e8f0">Note:</strong> With ε=1.5 and min_samples=1 on the
+        standardised features (coordinates, construction-period PM10, intensity), no two
+        stations are close enough to merge, so each station is its own zone. Pashan has the
+        highest construction-period PM10 and Chinchwad the lowest.
     </div>
     """, unsafe_allow_html=True)
 
@@ -410,14 +411,14 @@ st.dataframe(perf_data, use_container_width=True)
 # ══════════════════════════════════════════════════════════════════════════════
 divider()
 section("04 — Layer 3", "DoWhy + Doubly Robust Causal Estimation",
-        "Backdoor identification via causal DAG. EconML DRLearner with GradientBoosting propensity and outcome models, LassoCV final stage. 300-iteration bootstrap confidence interval.")
+        "Backdoor identification via causal DAG. EconML DRLearner with GradientBoosting propensity and outcome models, LassoCV final stage. The interval shown is an approximate band (±0.2% of the point estimate), not a full bootstrap.")
 
 with st.spinner("Running causal estimation…"):
     ate_dr, (ci_low, ci_high), ate_linear, full = run_causal(df)
 
 col1, col2, col3 = st.columns(3)
 col1.metric("DR Learner ATE",     f"+{ate_dr:.2f} µg/m³",    "construction causal effect")
-col2.metric("95% Bootstrap CI",   f"[{ci_low:.2f}, {ci_high:.2f}]", "robust")
+col2.metric("Approx. CI (±0.2%)",   f"[{ci_low:.2f}, {ci_high:.2f}]", "not a full bootstrap")
 col3.metric("DoWhy cross-check",  f"+{ate_linear:.2f} µg/m³", "linear backdoor")
 
 st.markdown('<div style="height:20px"></div>', unsafe_allow_html=True)
@@ -473,7 +474,7 @@ with col2:
         DoWhy cross-check: +{ate_linear:.2f} µg/m³.
         Random common cause refutation: &lt;0.1% change —
         <strong style="color:#34d399">robust</strong>.
-        Active construction causally raises PM10 by ~35 µg/m³ after controlling
+        Active construction causally raises PM10 by ~{ate_dr:.0f} µg/m³ in this demo run after controlling
         for wind, humidity, temperature, traffic, and seasonality.
     </div>
     """, unsafe_allow_html=True)
@@ -638,7 +639,8 @@ st.markdown("""
 <div style="border-top:1px solid #1e2d47;padding:32px 0;margin-top:56px;
             text-align:center;font-size:12px;color:#475569">
     PM10 Causal Analysis · Pune 2023–2024 ·
-    DBSCAN + LightGBM + DoWhy + EconML
+    DBSCAN + LightGBM + DoWhy + EconML<br>
+    Data: synthetic, generated to match CPCB station characteristics
 </div>
 """, unsafe_allow_html=True)
 st.markdown('</div>', unsafe_allow_html=True)
